@@ -1,0 +1,16 @@
+{
+  "name": "island-staydeck-backend",
+  "version": "1.0.0",
+  "description": "海岛民宿餐饮经营户备案管理后端系统",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "seed": "node src/seed.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.3.0",
+    "cors": "^2.8.5",
+    "express": "^4.19.2"
+  }
+}
