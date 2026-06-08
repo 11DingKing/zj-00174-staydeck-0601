@@ -64,6 +64,25 @@ router.post("/:id/review", (req, res) => {
     });
   }
 
+  const currentStageOrder = STAGE_ORDER[stage];
+  const passedRecords = db
+    .prepare(
+      "SELECT stage, result FROM review_records WHERE business_id = ? AND result = 'pass' ORDER BY reviewed_at",
+    )
+    .all(id);
+
+  for (let i = 1; i < currentStageOrder; i++) {
+    const expectedStage = Object.keys(STAGE_ORDER).find(
+      (k) => STAGE_ORDER[k] === i,
+    );
+    const hasPassed = passedRecords.some((r) => r.stage === expectedStage);
+    if (!hasPassed) {
+      return res.status(400).json({
+        error: `前置环节${STAGE_NAMES[expectedStage]}未通过，不能进行${STAGE_NAMES[stage]}`,
+      });
+    }
+  }
+
   const tx = db.transaction(() => {
     db.prepare(
       `
@@ -80,14 +99,30 @@ router.post("/:id/review", (req, res) => {
           id,
         );
       } else {
+        const allStages = Object.keys(STAGE_ORDER);
+        let allPassed = true;
+        for (const s of allStages) {
+          const passed = db
+            .prepare(
+              "SELECT COUNT(*) as cnt FROM review_records WHERE business_id = ? AND stage = ? AND result = 'pass'",
+            )
+            .get(id, s).cnt;
+          if (passed === 0) {
+            allPassed = false;
+            break;
+          }
+        }
+        if (!allPassed) {
+          throw new Error("存在未通过的审核环节，不能转为正常经营");
+        }
         db.prepare(
           "UPDATE businesses SET status = 'operating', current_stage = NULL WHERE id = ?",
         ).run(id);
       }
     } else {
-      db.prepare(
-        "UPDATE businesses SET status = 'rejected', current_stage = NULL WHERE id = ?",
-      ).run(id);
+      db.prepare("UPDATE businesses SET status = 'rejected' WHERE id = ?").run(
+        id,
+      );
     }
   });
 
@@ -106,7 +141,7 @@ router.post("/:id/review", (req, res) => {
           ? NEXT_STAGE[stage]
             ? `${STAGE_NAMES[stage]}通过，进入${STAGE_NAMES[NEXT_STAGE[stage]]}`
             : "所有审核通过，已转为正常经营"
-          : `${STAGE_NAMES[stage]}未通过，已退回`,
+          : `${STAGE_NAMES[stage]}未通过，已退回，请补正材料后重新提交`,
       business: updated,
       review_records: records,
     });
@@ -128,17 +163,31 @@ router.post("/:id/resubmit", (req, res) => {
     return res.status(400).json({ error: "只有已退回的申请才能重新提交" });
   }
 
+  const lastRejectRecord = db
+    .prepare(
+      `
+      SELECT stage FROM review_records 
+      WHERE business_id = ? AND result = 'reject' 
+      ORDER BY reviewed_at DESC LIMIT 1
+    `,
+    )
+    .get(id);
+
+  const resubmitStage = lastRejectRecord
+    ? lastRejectRecord.stage
+    : "material_acceptance";
+
   const tx = db.transaction(() => {
     db.prepare(
-      "UPDATE businesses SET status = 'pending', current_stage = 'material_acceptance' WHERE id = ?",
-    ).run(id);
+      "UPDATE businesses SET status = 'pending', current_stage = ? WHERE id = ?",
+    ).run(resubmitStage, id);
   });
 
   try {
     tx();
     const updated = db.prepare("SELECT * FROM businesses WHERE id = ?").get(id);
     res.json({
-      message: "已重新提交备案申请，等待材料受理",
+      message: `已重新提交备案申请，回到${STAGE_NAMES[resubmitStage]}环节`,
       business: updated,
     });
   } catch (err) {

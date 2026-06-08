@@ -11,7 +11,10 @@ const TYPE_NAMES = {
 
 router.get("/overview", (req, res) => {
   const currentYear = new Date().getFullYear();
-  const threeYearsAgo = currentYear - 3;
+  const threeYearsAgoStr = new Date(new Date().setFullYear(currentYear - 3))
+    .toISOString()
+    .split("T")[0];
+  const currentYearStr = String(currentYear);
 
   const totalHomestays = db
     .prepare("SELECT COUNT(*) as cnt FROM businesses WHERE type = 'homestay'")
@@ -39,20 +42,34 @@ router.get("/overview", (req, res) => {
   const newLast3Years = db
     .prepare(
       `
-    SELECT COUNT(*) as cnt FROM businesses 
-    WHERE strftime('%Y', open_date) >= ?
+    SELECT COUNT(DISTINCT b.id) as cnt FROM businesses b
+    LEFT JOIN review_records rr ON rr.business_id = b.id 
+      AND rr.stage = 'license_verification' AND rr.result = 'pass'
+    WHERE b.status = 'operating'
+      AND COALESCE(
+        (SELECT MAX(reviewed_at) FROM review_records 
+         WHERE business_id = b.id AND stage = 'license_verification' AND result = 'pass'),
+        b.created_at
+      ) >= ?
   `,
     )
-    .get(String(threeYearsAgo + 1)).cnt;
+    .get(threeYearsAgoStr).cnt;
 
   const newThisYear = db
     .prepare(
       `
-    SELECT COUNT(*) as cnt FROM businesses 
-    WHERE strftime('%Y', open_date) = ?
+    SELECT COUNT(DISTINCT b.id) as cnt FROM businesses b
+    LEFT JOIN review_records rr ON rr.business_id = b.id 
+      AND rr.stage = 'license_verification' AND rr.result = 'pass'
+    WHERE b.status = 'operating'
+      AND strftime('%Y', COALESCE(
+        (SELECT MAX(reviewed_at) FROM review_records 
+         WHERE business_id = b.id AND stage = 'license_verification' AND result = 'pass'),
+        b.created_at
+      )) = ?
   `,
     )
-    .get(String(currentYear)).cnt;
+    .get(currentYearStr).cnt;
 
   const avgCapacity = db
     .prepare(
@@ -196,8 +213,13 @@ router.get("/by-year", (req, res) => {
         SUM(CASE WHEN type = 'homestay' THEN 1 ELSE 0 END) as homestays,
         SUM(CASE WHEN type = 'restaurant' THEN 1 ELSE 0 END) as restaurants,
         SUM(CASE WHEN type = 'fisherman' THEN 1 ELSE 0 END) as fishermen
-      FROM businesses 
-      WHERE strftime('%Y', open_date) = ?
+      FROM businesses b
+      WHERE status = 'operating'
+        AND strftime('%Y', COALESCE(
+          (SELECT MAX(reviewed_at) FROM review_records 
+           WHERE business_id = b.id AND stage = 'license_verification' AND result = 'pass'),
+          b.created_at
+        )) = ?
     `,
       )
       .get(String(year));
@@ -237,23 +259,38 @@ router.get("/village-profile/:village", (req, res) => {
     .get(village);
 
   const currentYear = new Date().getFullYear();
+  const threeYearsAgoStr = new Date(new Date().setFullYear(currentYear - 3))
+    .toISOString()
+    .split("T")[0];
+  const currentYearStr = String(currentYear);
+
   const newThisYear = db
     .prepare(
       `
-    SELECT COUNT(*) as cnt FROM businesses 
-    WHERE village = ? AND strftime('%Y', open_date) = ?
+    SELECT COUNT(DISTINCT b.id) as cnt FROM businesses b
+    WHERE b.village = ? AND b.status = 'operating'
+      AND strftime('%Y', COALESCE(
+        (SELECT MAX(reviewed_at) FROM review_records 
+         WHERE business_id = b.id AND stage = 'license_verification' AND result = 'pass'),
+        b.created_at
+      )) = ?
   `,
     )
-    .get(village, String(currentYear)).cnt;
+    .get(village, currentYearStr).cnt;
 
   const newLast3Years = db
     .prepare(
       `
-    SELECT COUNT(*) as cnt FROM businesses 
-    WHERE village = ? AND strftime('%Y', open_date) >= ?
+    SELECT COUNT(DISTINCT b.id) as cnt FROM businesses b
+    WHERE b.village = ? AND b.status = 'operating'
+      AND COALESCE(
+        (SELECT MAX(reviewed_at) FROM review_records 
+         WHERE business_id = b.id AND stage = 'license_verification' AND result = 'pass'),
+        b.created_at
+      ) >= ?
   `,
     )
-    .get(village, String(currentYear - 2)).cnt;
+    .get(village, threeYearsAgoStr).cnt;
 
   const businesses = db
     .prepare(
@@ -264,7 +301,16 @@ router.get("/village-profile/:village", (req, res) => {
     .all(village);
 
   for (const b of businesses) {
-    b.is_new_this_year = new Date(b.open_date).getFullYear() === currentYear;
+    const approvalDate = db
+      .prepare(
+        `
+      SELECT MAX(reviewed_at) as d FROM review_records 
+      WHERE business_id = ? AND stage = 'license_verification' AND result = 'pass'
+    `,
+      )
+      .get(b.id).d;
+    const effectiveDate = approvalDate || b.created_at;
+    b.is_new_this_year = new Date(effectiveDate).getFullYear() === currentYear;
     b.type_name = TYPE_NAMES[b.type];
     b.credit_level_name = {
       A: "信用优秀",

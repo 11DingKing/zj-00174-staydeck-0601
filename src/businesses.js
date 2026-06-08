@@ -32,7 +32,7 @@ function getBusinessWithDetails(id) {
 router.get("/", (req, res) => {
   const { village, type, status, year, page = 1, per_page = 20 } = req.query;
 
-  let sql = "SELECT * FROM businesses WHERE 1=1";
+  let sql = "SELECT b.* FROM businesses b WHERE 1=1";
   const params = [];
 
   if (village) {
@@ -48,7 +48,11 @@ router.get("/", (req, res) => {
     params.push(status);
   }
   if (year) {
-    sql += ' AND strftime("%Y", open_date) = ?';
+    sql += ` AND strftime('%Y', COALESCE(
+      (SELECT MAX(reviewed_at) FROM review_records 
+       WHERE business_id = b.id AND stage = 'license_verification' AND result = 'pass'),
+      b.created_at
+    )) = ?`;
     params.push(String(year));
   }
 
@@ -74,8 +78,17 @@ router.get("/", (req, res) => {
         .prepare("SELECT * FROM restaurant_details WHERE business_id = ?")
         .get(b.id);
     }
+    const approvalDate = db
+      .prepare(
+        `
+      SELECT MAX(reviewed_at) as d FROM review_records 
+      WHERE business_id = ? AND stage = 'license_verification' AND result = 'pass'
+    `,
+      )
+      .get(b.id).d;
+    const effectiveDate = approvalDate || b.created_at;
     b.is_new_this_year =
-      new Date(b.open_date).getFullYear() === new Date().getFullYear();
+      new Date(effectiveDate).getFullYear() === new Date().getFullYear();
   }
 
   res.json({
@@ -94,8 +107,17 @@ router.get("/:id", (req, res) => {
   if (!business) {
     return res.status(404).json({ error: "经营户不存在" });
   }
+  const approvalDate = db
+    .prepare(
+      `
+    SELECT MAX(reviewed_at) as d FROM review_records 
+    WHERE business_id = ? AND stage = 'license_verification' AND result = 'pass'
+  `,
+    )
+    .get(business.id).d;
+  const effectiveDate = approvalDate || business.created_at;
   business.is_new_this_year =
-    new Date(business.open_date).getFullYear() === new Date().getFullYear();
+    new Date(effectiveDate).getFullYear() === new Date().getFullYear();
   res.json(business);
 });
 
