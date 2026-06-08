@@ -1,0 +1,240 @@
+const {
+  BUSINESS_TYPES,
+  BUSINESS_STATUSES,
+  REVIEW_STAGES,
+  REVIEW_RESULTS,
+} = require("./constants");
+
+const restaurants = [
+  {
+    business: {
+      name: "潮味轩海鲜餐厅",
+      type: BUSINESS_TYPES.RESTAURANT,
+      village: "东岙村",
+      capacity: 60,
+      owner: "赵德财",
+      open_date: "2026-04-10",
+      status: BUSINESS_STATUSES.PENDING,
+      current_stage: REVIEW_STAGES.MATERIAL_ACCEPTANCE,
+    },
+    restaurant: { kitchen_area: 45, hygiene_rating: "B" },
+    reviews: [],
+    occupancies: [],
+  },
+  {
+    business: {
+      name: "老渔民特色菜",
+      type: BUSINESS_TYPES.RESTAURANT,
+      village: "东岙村",
+      capacity: 40,
+      owner: "钱满仓",
+      open_date: "2026-02-28",
+      status: BUSINESS_STATUSES.PENDING,
+      current_stage: REVIEW_STAGES.ON_SITE_CHECK,
+    },
+    restaurant: { kitchen_area: 35, hygiene_rating: "B" },
+    reviews: [
+      {
+        stage: REVIEW_STAGES.MATERIAL_ACCEPTANCE,
+        result: REVIEW_RESULTS.PASS,
+        reason: null,
+        reviewer: "张专员",
+      },
+    ],
+    occupancies: [],
+  },
+  {
+    business: {
+      name: "海鲜第一家",
+      type: BUSINESS_TYPES.RESTAURANT,
+      village: "西浪村",
+      capacity: 80,
+      owner: "郑海涛",
+      open_date: "2025-09-15",
+      status: BUSINESS_STATUSES.PENDING,
+      current_stage: REVIEW_STAGES.LICENSE_VERIFICATION,
+    },
+    restaurant: { kitchen_area: 60, hygiene_rating: "A" },
+    reviews: [
+      {
+        stage: REVIEW_STAGES.MATERIAL_ACCEPTANCE,
+        result: REVIEW_RESULTS.PASS,
+        reason: null,
+        reviewer: "李审核",
+      },
+      {
+        stage: REVIEW_STAGES.ON_SITE_CHECK,
+        result: REVIEW_RESULTS.PASS,
+        reason: null,
+        reviewer: "王督查",
+      },
+    ],
+    occupancies: [],
+  },
+  {
+    business: {
+      name: "渔家小厨",
+      type: BUSINESS_TYPES.RESTAURANT,
+      village: "西浪村",
+      capacity: 35,
+      owner: "冯桂香",
+      open_date: "2026-03-25",
+      status: BUSINESS_STATUSES.REJECTED,
+      current_stage: null,
+    },
+    restaurant: { kitchen_area: 25, hygiene_rating: "C" },
+    reviews: [
+      {
+        stage: REVIEW_STAGES.MATERIAL_ACCEPTANCE,
+        result: REVIEW_RESULTS.PASS,
+        reason: null,
+        reviewer: "张专员",
+      },
+      {
+        stage: REVIEW_STAGES.ON_SITE_CHECK,
+        result: REVIEW_RESULTS.REJECT,
+        reason: "后厨面积不足，卫生条件差，油烟排放不达标",
+        reviewer: "王督查",
+      },
+    ],
+    occupancies: [],
+  },
+  {
+    business: {
+      name: "望海楼大酒店",
+      type: BUSINESS_TYPES.RESTAURANT,
+      village: "南塘村",
+      capacity: 120,
+      owner: "许天赐",
+      open_date: "2024-07-20",
+      status: BUSINESS_STATUSES.OPERATING,
+      current_stage: null,
+    },
+    restaurant: { kitchen_area: 80, hygiene_rating: "A" },
+    reviews: [
+      {
+        stage: REVIEW_STAGES.MATERIAL_ACCEPTANCE,
+        result: REVIEW_RESULTS.PASS,
+        reason: null,
+        reviewer: "李审核",
+      },
+      {
+        stage: REVIEW_STAGES.ON_SITE_CHECK,
+        result: REVIEW_RESULTS.PASS,
+        reason: null,
+        reviewer: "王督查",
+      },
+      {
+        stage: REVIEW_STAGES.LICENSE_VERIFICATION,
+        result: REVIEW_RESULTS.PASS,
+        reason: null,
+        reviewer: "陈主任",
+      },
+    ],
+    occupancies: [],
+  },
+  {
+    business: {
+      name: "海味人家",
+      type: BUSINESS_TYPES.RESTAURANT,
+      village: "南塘村",
+      capacity: 50,
+      owner: "何丽华",
+      open_date: "2023-10-12",
+      status: BUSINESS_STATUSES.OPERATING,
+      current_stage: null,
+    },
+    restaurant: { kitchen_area: 40, hygiene_rating: "B" },
+    reviews: [
+      {
+        stage: REVIEW_STAGES.MATERIAL_ACCEPTANCE,
+        result: REVIEW_RESULTS.PASS,
+        reason: null,
+        reviewer: "李审核",
+      },
+      {
+        stage: REVIEW_STAGES.ON_SITE_CHECK,
+        result: REVIEW_RESULTS.PASS,
+        reason: null,
+        reviewer: "王督查",
+      },
+      {
+        stage: REVIEW_STAGES.LICENSE_VERIFICATION,
+        result: REVIEW_RESULTS.PASS,
+        reason: null,
+        reviewer: "陈主任",
+      },
+    ],
+    occupancies: [],
+  },
+  {
+    business: {
+      name: "滨海大排档",
+      type: BUSINESS_TYPES.RESTAURANT,
+      village: "北沙村",
+      capacity: 70,
+      owner: "吕大强",
+      open_date: "2024-04-30",
+      status: BUSINESS_STATUSES.OPERATING,
+      current_stage: null,
+    },
+    restaurant: { kitchen_area: 50, hygiene_rating: "B" },
+    reviews: [
+      {
+        stage: REVIEW_STAGES.MATERIAL_ACCEPTANCE,
+        result: REVIEW_RESULTS.PASS,
+        reason: null,
+        reviewer: "张专员",
+      },
+      {
+        stage: REVIEW_STAGES.ON_SITE_CHECK,
+        result: REVIEW_RESULTS.PASS,
+        reason: null,
+        reviewer: "王督查",
+      },
+      {
+        stage: REVIEW_STAGES.LICENSE_VERIFICATION,
+        result: REVIEW_RESULTS.PASS,
+        reason: null,
+        reviewer: "陈主任",
+      },
+    ],
+    occupancies: [],
+  },
+  {
+    business: {
+      name: "中湾海鲜馆",
+      type: BUSINESS_TYPES.RESTAURANT,
+      village: "中湾村",
+      capacity: 45,
+      owner: "施晓燕",
+      open_date: "2023-06-18",
+      status: BUSINESS_STATUSES.OPERATING,
+      current_stage: null,
+    },
+    restaurant: { kitchen_area: 38, hygiene_rating: "A" },
+    reviews: [
+      {
+        stage: REVIEW_STAGES.MATERIAL_ACCEPTANCE,
+        result: REVIEW_RESULTS.PASS,
+        reason: null,
+        reviewer: "李审核",
+      },
+      {
+        stage: REVIEW_STAGES.ON_SITE_CHECK,
+        result: REVIEW_RESULTS.PASS,
+        reason: null,
+        reviewer: "王督查",
+      },
+      {
+        stage: REVIEW_STAGES.LICENSE_VERIFICATION,
+        result: REVIEW_RESULTS.PASS,
+        reason: null,
+        reviewer: "陈主任",
+      },
+    ],
+    occupancies: [],
+  },
+];
+
+module.exports = { restaurants };

@@ -1,7 +1,21 @@
 const express = require("express");
 const { db } = require("./db");
+const { STAGE_KEYS } = require("./reviewStateMachine");
 
 const router = express.Router();
+
+const VALID_TYPES = ["homestay", "restaurant", "fisherman"];
+
+function getApprovalDate(businessId) {
+  return db
+    .prepare(
+      `
+      SELECT MAX(reviewed_at) as d FROM review_records 
+      WHERE business_id = ? AND stage = 'license_verification' AND result = 'pass'
+    `,
+    )
+    .get(businessId).d;
+}
 
 function getBusinessWithDetails(id) {
   const business = db.prepare("SELECT * FROM businesses WHERE id = ?").get(id);
@@ -29,99 +43,63 @@ function getBusinessWithDetails(id) {
   return business;
 }
 
-router.get("/", (req, res) => {
-  const { village, type, status, year, page = 1, per_page = 20 } = req.query;
-
-  let sql = "SELECT b.* FROM businesses b WHERE 1=1";
-  const params = [];
-
-  if (village) {
-    sql += " AND village = ?";
-    params.push(village);
+function enrichBusinessListItem(b) {
+  if (b.type === "homestay") {
+    b.homestay_detail = db
+      .prepare("SELECT * FROM homestay_details WHERE business_id = ?")
+      .get(b.id);
+    b.rooms = db.prepare("SELECT * FROM rooms WHERE business_id = ?").all(b.id);
+  } else if (b.type === "restaurant") {
+    b.restaurant_detail = db
+      .prepare("SELECT * FROM restaurant_details WHERE business_id = ?")
+      .get(b.id);
   }
-  if (type) {
-    sql += " AND type = ?";
-    params.push(type);
-  }
-  if (status) {
-    sql += " AND status = ?";
-    params.push(status);
-  }
-  if (year) {
-    sql += ` AND strftime('%Y', COALESCE(
-      (SELECT MAX(reviewed_at) FROM review_records 
-       WHERE business_id = b.id AND stage = 'license_verification' AND result = 'pass'),
-      b.created_at
-    )) = ?`;
-    params.push(String(year));
-  }
-
-  const total = db
-    .prepare(sql.replace("SELECT *", "SELECT COUNT(*) as cnt"))
-    .get(...params).cnt;
-
-  sql += " ORDER BY created_at DESC LIMIT ? OFFSET ?";
-  params.push(Number(per_page), (Number(page) - 1) * Number(per_page));
-
-  const businesses = db.prepare(sql).all(...params);
-
-  for (const b of businesses) {
-    if (b.type === "homestay") {
-      b.homestay_detail = db
-        .prepare("SELECT * FROM homestay_details WHERE business_id = ?")
-        .get(b.id);
-      b.rooms = db
-        .prepare("SELECT * FROM rooms WHERE business_id = ?")
-        .all(b.id);
-    } else if (b.type === "restaurant") {
-      b.restaurant_detail = db
-        .prepare("SELECT * FROM restaurant_details WHERE business_id = ?")
-        .get(b.id);
-    }
-    const approvalDate = db
-      .prepare(
-        `
-      SELECT MAX(reviewed_at) as d FROM review_records 
-      WHERE business_id = ? AND stage = 'license_verification' AND result = 'pass'
-    `,
-      )
-      .get(b.id).d;
-    const effectiveDate = approvalDate || b.created_at;
-    b.is_new_this_year =
-      new Date(effectiveDate).getFullYear() === new Date().getFullYear();
-  }
-
-  res.json({
-    data: businesses,
-    pagination: {
-      page: Number(page),
-      per_page: Number(per_page),
-      total,
-      total_pages: Math.ceil(total / Number(per_page)),
-    },
-  });
-});
-
-router.get("/:id", (req, res) => {
-  const business = getBusinessWithDetails(Number(req.params.id));
-  if (!business) {
-    return res.status(404).json({ error: "经营户不存在" });
-  }
-  const approvalDate = db
-    .prepare(
-      `
-    SELECT MAX(reviewed_at) as d FROM review_records 
-    WHERE business_id = ? AND stage = 'license_verification' AND result = 'pass'
-  `,
-    )
-    .get(business.id).d;
-  const effectiveDate = approvalDate || business.created_at;
-  business.is_new_this_year =
+  const approvalDate = getApprovalDate(b.id);
+  const effectiveDate = approvalDate || b.created_at;
+  b.is_new_this_year =
     new Date(effectiveDate).getFullYear() === new Date().getFullYear();
-  res.json(business);
-});
+}
 
-router.post("/", (req, res) => {
+function validateCreateInput(body) {
+  const {
+    name,
+    type,
+    village,
+    capacity,
+    owner,
+    open_date,
+    homestay_detail,
+    restaurant_detail,
+  } = body;
+
+  if (!name || !type || !village || !capacity || !owner || !open_date) {
+    return { valid: false, error: "缺少必填字段" };
+  }
+
+  if (!VALID_TYPES.includes(type)) {
+    return { valid: false, error: "业态类型不正确" };
+  }
+
+  if (
+    type === "homestay" &&
+    (!homestay_detail || !homestay_detail.approved_beds)
+  ) {
+    return { valid: false, error: "民宿需提供核定接待床位数" };
+  }
+
+  if (
+    type === "restaurant" &&
+    (!restaurant_detail ||
+      !restaurant_detail.kitchen_area ||
+      !restaurant_detail.hygiene_rating)
+  ) {
+    return { valid: false, error: "餐饮需提供后厨面积和卫生评级" };
+  }
+
+  return { valid: true };
+}
+
+function createBusinessInDb(data) {
   const {
     name,
     type,
@@ -132,31 +110,7 @@ router.post("/", (req, res) => {
     homestay_detail,
     rooms,
     restaurant_detail,
-  } = req.body;
-
-  if (!name || !type || !village || !capacity || !owner || !open_date) {
-    return res.status(400).json({ error: "缺少必填字段" });
-  }
-
-  if (!["homestay", "restaurant", "fisherman"].includes(type)) {
-    return res.status(400).json({ error: "业态类型不正确" });
-  }
-
-  if (
-    type === "homestay" &&
-    (!homestay_detail || !homestay_detail.approved_beds)
-  ) {
-    return res.status(400).json({ error: "民宿需提供核定接待床位数" });
-  }
-
-  if (
-    type === "restaurant" &&
-    (!restaurant_detail ||
-      !restaurant_detail.kitchen_area ||
-      !restaurant_detail.hygiene_rating)
-  ) {
-    return res.status(400).json({ error: "餐饮需提供后厨面积和卫生评级" });
-  }
+  } = data;
 
   const insertBusiness = db.prepare(`
     INSERT INTO businesses (name, type, village, capacity, owner, open_date, status, current_stage)
@@ -200,22 +154,10 @@ router.post("/", (req, res) => {
     return id;
   });
 
-  try {
-    const id = tx();
-    const business = getBusinessWithDetails(id);
-    res.status(201).json(business);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
+  return tx();
+}
 
-router.put("/:id", (req, res) => {
-  const id = Number(req.params.id);
-  const existing = db.prepare("SELECT * FROM businesses WHERE id = ?").get(id);
-  if (!existing) {
-    return res.status(404).json({ error: "经营户不存在" });
-  }
-
+function updateBusinessInDb(id, existing, data) {
   const {
     name,
     type,
@@ -226,7 +168,7 @@ router.put("/:id", (req, res) => {
     homestay_detail,
     rooms,
     restaurant_detail,
-  } = req.body;
+  } = data;
 
   const tx = db.transaction(() => {
     if (name || type || village || capacity || owner || open_date) {
@@ -289,8 +231,96 @@ router.put("/:id", (req, res) => {
     }
   });
 
+  tx();
+}
+
+router.get("/", (req, res) => {
+  const { village, type, status, year, page = 1, per_page = 20 } = req.query;
+
+  let sql = "SELECT b.* FROM businesses b WHERE 1=1";
+  const params = [];
+
+  if (village) {
+    sql += " AND village = ?";
+    params.push(village);
+  }
+  if (type) {
+    sql += " AND type = ?";
+    params.push(type);
+  }
+  if (status) {
+    sql += " AND status = ?";
+    params.push(status);
+  }
+  if (year) {
+    sql += ` AND strftime('%Y', COALESCE(
+      (SELECT MAX(reviewed_at) FROM review_records 
+       WHERE business_id = b.id AND stage = 'license_verification' AND result = 'pass'),
+      b.created_at
+    )) = ?`;
+    params.push(String(year));
+  }
+
+  const total = db
+    .prepare(sql.replace("SELECT b.*", "SELECT COUNT(*) as cnt"))
+    .get(...params).cnt;
+
+  sql += " ORDER BY created_at DESC LIMIT ? OFFSET ?";
+  params.push(Number(per_page), (Number(page) - 1) * Number(per_page));
+
+  const businesses = db.prepare(sql).all(...params);
+
+  for (const b of businesses) {
+    enrichBusinessListItem(b);
+  }
+
+  res.json({
+    data: businesses,
+    pagination: {
+      page: Number(page),
+      per_page: Number(per_page),
+      total,
+      total_pages: Math.ceil(total / Number(per_page)),
+    },
+  });
+});
+
+router.get("/:id", (req, res) => {
+  const business = getBusinessWithDetails(Number(req.params.id));
+  if (!business) {
+    return res.status(404).json({ error: "经营户不存在" });
+  }
+  const approvalDate = getApprovalDate(business.id);
+  const effectiveDate = approvalDate || business.created_at;
+  business.is_new_this_year =
+    new Date(effectiveDate).getFullYear() === new Date().getFullYear();
+  res.json(business);
+});
+
+router.post("/", (req, res) => {
+  const validation = validateCreateInput(req.body);
+  if (!validation.valid) {
+    return res.status(400).json({ error: validation.error });
+  }
+
   try {
-    tx();
+    const id = createBusinessInDb(req.body);
+    const business = getBusinessWithDetails(id);
+    res.status(201).json(business);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.put("/:id", (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare("SELECT * FROM businesses WHERE id = ?").get(id);
+  if (!existing) {
+    return res.status(404).json({ error: "经营户不存在" });
+  }
+
+  try {
+    updateBusinessInDb(id, existing, req.body);
     const business = getBusinessWithDetails(id);
     res.json(business);
   } catch (err) {
